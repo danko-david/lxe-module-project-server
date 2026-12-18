@@ -22,7 +22,7 @@ variables:
   SERVICE_DISCOVERY_PORT:
     description: "If specified, a service listing application is installed (on docker based) containers on the given port (eg 900)"
   INSTALL_SRC:
-    description: "Install instructions, bash run as root on the server at the end of provision. Kubernetes: with hammerhand of helmsdeep for the kind cluster, empty means the Traefik of helmsdeep, ':' nothing. Other types: empty means nothing."
+    description: "Install instructions, bash run as root on the server at the end of provision. Kubernetes: you can use hammerhand to install Traefik and the registry like this: 'hammerhand u ingress/traefik ingress_http; hammerhand u service/registry deploy_registry'"
   HELMSDEEP_VERSION:
     description: "Kubernetes: the branch or tag of helmsdeep the server gets (empty: master)"
 
