@@ -13,6 +13,7 @@ history and are not tagged.
 	- run_tests: offline tests of the networking (in a network namespace of their own), of the install instructions and of the playbooks.
 	- A changelog, and open work as Backlog.md tickets in backlog/ (the TODO of the README is one now).
 	- The INSTALL_SRC field of the pipeline form explains with an example how to install Traefik and the registry with hammerhand.
+	- Fix: the install instructions failed on kubernetes with "envsubst: command not found": the server now gets every runtime requirement of helmsdeep (bash, grep, envsubst of gettext-base, openssl, beside kubectl and helm).
 	- Fix: run_tests failed in the pipeline with "Permission denied": tests/offline was not executable in git.
 
 0.2.0:

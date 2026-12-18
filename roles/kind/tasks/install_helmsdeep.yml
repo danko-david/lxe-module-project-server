@@ -1,10 +1,15 @@
 # helmsdeep (hammerhand) and helm on the server, so INSTALL_SRC (role install) deploys into the
 # cluster with them: for example the ingress, `hammerhand u ingress/traefik ingress_http`.
-- name: Install the tools of helmsdeep
+# The runtime requirements of helmsdeep (its AGENTS.md): bash, GNU grep, envsubst (gettext-base),
+# openssl (apps/supabase); kubectl (role kind) and helm (below). git and curl fetch helmsdeep and helm.
+- name: Install the requirements of helmsdeep
   apt:
     name:
-      - git
+      - bash
+      - grep
+      - gettext-base
       - openssl
+      - git
       - curl
     state: present
 

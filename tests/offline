@@ -178,6 +178,14 @@ test_the_playbooks_pass_the_syntax_check_of_ansible()
 
 ################################# repository ###################################
 
+test_the_kubernetes_server_gets_the_requirements_of_helmsdeep()
+{
+	for p in bash grep gettext-base openssl
+	do
+		grep -qx -- "      - $p" $ROOT/roles/kind/tasks/install_helmsdeep.yml || { echo "roles/kind/tasks/install_helmsdeep.yml does not install $p, which helmsdeep needs on the server"; return 1; }
+	done
+}
+
 test_the_scripts_are_executable_in_git()
 {
 	# core.fileMode is off in some checkouts: the mode git records is what the pipeline gets
