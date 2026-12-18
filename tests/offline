@@ -176,6 +176,18 @@ test_the_playbooks_pass_the_syntax_check_of_ansible()
 	done
 }
 
+################################# repository ###################################
+
+test_the_scripts_are_executable_in_git()
+{
+	# core.fileMode is off in some checkouts: the mode git records is what the pipeline gets
+	git -C $ROOT rev-parse 2> /dev/null || skip "not a git checkout"
+	for f in project-server tests/offline
+	do
+		[ "$(git -C $ROOT ls-files -s $f | cut -c1-6)" = 100755 ] || { echo "$f is not executable in git: git update-index --chmod=+x $f"; return 1; }
+	done
+}
+
 ################################## runner ######################################
 
 TESTS="$@"

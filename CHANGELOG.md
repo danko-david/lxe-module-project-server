@@ -12,6 +12,7 @@ history and are not tagged.
 	- The networking script moved from /storage/ingress to /usr/local/sbin/kind-networking; /storage/ingress is no longer used.
 	- run_tests: offline tests of the networking (in a network namespace of their own), of the install instructions and of the playbooks.
 	- A changelog, and open work as Backlog.md tickets in backlog/ (the TODO of the README is one now).
+	- Fix: run_tests failed in the pipeline with "Permission denied": tests/offline was not executable in git.
 
 0.2.0:
 	Project networks, delegated DNS, GitLab runners and service discovery.
