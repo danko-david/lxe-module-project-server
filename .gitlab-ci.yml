@@ -1,4 +1,5 @@
 stages:
+  - test
   - create
   - provision
   - destroy
@@ -20,8 +21,19 @@ variables:
     description: "If set, register a gitlab runner (in docker based) project server"
   SERVICE_DISCOVERY_PORT:
     description: "If specified, a service listing application is installed (on docker based) containers on the given port (eg 900)"
+  INSTALL_SRC:
+    description: "Install instructions, bash run as root on the server at the end of provision. Kubernetes: with hammerhand of helmsdeep for the kind cluster, empty means the Traefik of helmsdeep, ':' nothing. Other types: empty means nothing."
+  HELMSDEEP_VERSION:
+    description: "Kubernetes: the branch or tag of helmsdeep the server gets (empty: master)"
 
   BUILD_IMAGE: lxeu/devops-build-image:latest
+
+test:
+  stage: test
+  image: $BUILD_IMAGE
+  tags:
+    - core
+  script: ./project-server run_tests
 
 custom-create:
   stage: create

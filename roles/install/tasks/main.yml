@@ -1,0 +1,19 @@
+# Runs INSTALL_SRC, the install instructions of the server: shell code (bash) evaluated as root on
+# the server in its home (/root) at the end of provision. Where the server has kind with helmsdeep
+# (role kind), it runs with hammerhand on the PATH and K8S_CLUSTER set to that cluster. Empty:
+# nothing.
+- name: Check for kind with helmsdeep
+  stat:
+    path: /usr/local/bin/hammerhand
+  register: install_hammerhand
+  when: INSTALL_SRC | default('') | length > 0
+
+- name: Run the install instructions (INSTALL_SRC)
+  shell: |
+    set -e
+    eval "$INSTALL_SRC"
+  args:
+    executable: /bin/bash
+    chdir: "{{ ansible_env.HOME }}"
+  environment: "{{ ({'K8S_CLUSTER': 'kind-' ~ HOST_DNS_NAME, 'KUBECONFIG': '/root/.kube/config'} if install_hammerhand.stat.exists else {}) | combine({'INSTALL_SRC': INSTALL_SRC}) }}"
+  when: INSTALL_SRC | default('') | length > 0

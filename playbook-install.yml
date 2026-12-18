@@ -1,0 +1,6 @@
+# The install instructions (INSTALL_SRC) alone: for the systemd and proxmox servers, which have no
+# other provisioning here.
+- name: Run the install instructions of the project server
+  hosts: all
+  roles:
+    - install

@@ -1,6 +1,7 @@
-- name: Provision docker project server
+- name: Provision kubernetes project server
   hosts: all
   roles:
     - common
     - docker_common
     - kind
+    - install

@@ -8,7 +8,7 @@
 - name: Install networking script
   template:
     src: networking.sh
-    dest: /storage/ingress/networking.sh
+    dest: /usr/local/sbin/kind-networking
     mode: 0755
 
 - name: Install cron entry
@@ -17,7 +17,7 @@
     dest: /etc/cron.d/networking
 
 - name: Invoke networking script
-  command: /storage/ingress/networking.sh
+  command: /usr/local/sbin/kind-networking
 
 - name: Enable and start cront
   service:

@@ -1,0 +1,39 @@
+# helmsdeep (hammerhand) and helm on the server, so INSTALL_SRC (role install) deploys into the
+# cluster with them: for example the ingress, `hammerhand u ingress/traefik ingress_http`.
+- name: Install the tools of helmsdeep
+  apt:
+    name:
+      - git
+      - openssl
+      - curl
+    state: present
+
+- name: Check the version of helm
+  shell: helm version --short 2>/dev/null || true
+  register: helm_version
+  changed_when: false
+
+- name: Install helm {{ HELM_VERSION }}
+  unarchive:
+    src: "https://get.helm.sh/helm-v{{ HELM_VERSION }}-linux-amd64.tar.gz"
+    dest: /usr/local/bin
+    remote_src: yes
+    extra_opts:
+      - --strip-components=1
+      - linux-amd64/helm
+    mode: '0755'
+  when: not helm_version.stdout.startswith('v' ~ HELM_VERSION ~ '+')
+
+- name: Get helmsdeep {{ HELMSDEEP_VERSION }}
+  git:
+    repo: "{{ HELMSDEEP_REPO }}"
+    dest: /opt/helmsdeep
+    version: "{{ HELMSDEEP_VERSION }}"
+    force: yes
+
+- name: Put hammerhand on the PATH
+  file:
+    src: /opt/helmsdeep/hammerhand
+    dest: /usr/local/bin/hammerhand
+    state: link
+

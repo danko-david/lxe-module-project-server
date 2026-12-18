@@ -22,6 +22,46 @@ _rh_try_ret_help()
 
 ################################################################################
 
+# Settings, from the environment (the pipeline's variables), with their defaults:
+# INSTALL_SRC: the install instructions of the server, shell code (bash) evaluated as root on the
+#   server at the end of provision. On kubernetes it runs with hammerhand of helmsdeep on the PATH
+#   and K8S_CLUSTER set to the kind cluster, default: the ingress (traefik) of helmsdeep. On the
+#   other types the default is nothing. To run nothing on kubernetes either, give `:`.
+# HELMSDEEP_REPO, HELMSDEEP_VERSION: where the kubernetes server gets helmsdeep, and which branch
+#   or tag of it. HELM_VERSION: the helm it installs for helmsdeep.
+INSTALL_SRC_KUBERNETES='hammerhand u ingress/traefik ingress_http'
+export HELMSDEEP_REPO=${HELMSDEEP_REPO:-https://github.com/danko-david/helmsdeep.git}
+export HELMSDEEP_VERSION=${HELMSDEEP_VERSION:-master}
+export HELM_VERSION=${HELM_VERSION:-3.15.2}
+
+install_src_default()
+{
+	# the install instructions when INSTALL_SRC is empty, by PROJECT_TYPE
+	if [ "$PROJECT_TYPE" = kubernetes ]
+	then
+		echo "$INSTALL_SRC_KUBERNETES"
+	fi
+}
+
+install()
+{
+	_rh_try_ret_help 'Runs the install instructions (INSTALL_SRC) on the server again, without the rest of provision'
+	check_pre
+	before_provision
+	if [ -z "$INSTALL_SRC" ]
+	then
+		echo "No install instructions for a $PROJECT_TYPE server: set INSTALL_SRC"
+		return 0
+	fi
+	ansible-playbook -i hosts.yml playbook-install.yml
+}
+
+run_tests()
+{
+	_rh_try_ret_help 'Run the offline tests (no server, no network); $1... runs only the tests of those names'
+	${HELPER_ROOT}/tests/offline "$@"
+}
+
 req_var()
 {
 	if [ -z ${!1} ]
@@ -40,6 +80,7 @@ check_pre()
 	req_var ECORP_CORE_NETWORK_BRIDGE
 	req_var ECORP_HOST_STORAGE_ROOT
 	req_var ECORP_DNS_SERVER_IP
+	export INSTALL_SRC=${INSTALL_SRC:-$(install_src_default)}
 }
 
 create()
@@ -68,6 +109,15 @@ destroy()
 }
 
 ## common functions
+install_if_any()
+{
+	# the install instructions of a server that has no playbook of its own (systemd, proxmox)
+	if [ -n "$INSTALL_SRC" ]
+	then
+		ansible-playbook -i hosts.yml playbook-install.yml
+	fi
+}
+
 launch_compose()
 {
 	jinja -X '.*' docker-compose-${1}.yml.j2 > docker-compose.yml
@@ -115,6 +165,7 @@ before_provision()
 		_rh_try_ret_help 'Provision on existing Proxmox server'
 		check_pre
 		before_provision
+		install_if_any
 	}
 
 # systemd functions
@@ -131,8 +182,8 @@ before_provision()
 		_rh_try_ret_help 'Provision on existing systemd server'
 		check_pre
 		before_provision
-		#TODO
-}
+		install_if_any
+	}
 
 # docker functions
 	create_docker()

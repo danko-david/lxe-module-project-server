@@ -1,0 +1,218 @@
+#!/bin/bash
+
+# Offline tests of project-server: no server, no network. Run with: ./project-server run_tests
+# Every test_* function is one behaviour. It runs in an empty temporary directory which is
+# also its HOME, so nothing of the real user is read or touched.
+# Run only some of them by giving their names as arguments.
+# The networking tests run the script in a network namespace of their own (unshare -rn), with
+# the iptables of this machine; where that is not possible they are skipped and say why.
+
+ROOT=$(dirname $(dirname $(readlink -f $0)))
+PS=${ROOT}/project-server
+
+SKIPPED=0
+
+skip()
+{
+	echo "SKIP: $1"
+	exit 77
+}
+
+################################ networking ####################################
+
+need_netns()
+{
+	PATH=/sbin:/usr/sbin:$PATH command -v iptables > /dev/null || skip "no iptables on this machine"
+	unshare -rn true 2> /dev/null || skip "no network namespace for an unprivileged user here (unshare -rn)"
+	# route is faked: the pod network route needs the kind node to be on a network here
+	mkdir -p bin
+	printf '#!/bin/bash\necho "$@" >> %s/route.log\n' "$PWD" > bin/route
+	chmod +x bin/route
+}
+
+in_netns()
+{
+	# runs $1 (a shell command) in a fresh network namespace with the networking script as $NET
+	unshare -rn env PATH=$PWD/bin:/sbin:/usr/sbin:$PATH NET="bash $ROOT/roles/kind/templates/networking.sh" bash -c "$1"
+}
+
+nat()
+{
+	echo 'iptables-save -t nat | grep -- "-A PREROUTING"'
+}
+
+test_networking_forwards_tcp_and_udp_from_port_23_up_to_the_kind_node()
+{
+	need_netns
+	out=$(in_netns "KIND_IP=172.18.0.2 \$NET && $(nat)") || { echo "$out"; return 1; }
+	[ "$out" = "-A PREROUTING -p tcp -m addrtype --dst-type LOCAL -m tcp --dport 23:65535 -j DNAT --to-destination 172.18.0.2:23-65535
+-A PREROUTING -p udp -m addrtype --dst-type LOCAL -m udp --dport 23:65535 -j DNAT --to-destination 172.18.0.2:23-65535" ] || { echo "$out"; return 1; }
+}
+
+test_networking_replaces_the_old_forwards_of_6443_and_the_nodeports()
+{
+	need_netns
+	out=$(in_netns "iptables -t nat -A PREROUTING -p tcp --dport 6443 -j DNAT --to 172.18.0.9:6443
+		iptables -t nat -A PREROUTING -p tcp --dport 30000:32767 -j DNAT --to 172.18.0.9:30000-32767
+		KIND_IP=172.18.0.2 \$NET && $(nat)") || { echo "$out"; return 1; }
+	[ "$(grep -c . <<< "$out")" = 2 ] && ! grep -q "172.18.0.9" <<< "$out" || { echo "$out"; return 1; }
+}
+
+test_networking_follows_the_kind_node_to_a_new_address()
+{
+	need_netns
+	out=$(in_netns "KIND_IP=172.18.0.2 \$NET && KIND_IP=172.18.0.5 \$NET && $(nat)") || { echo "$out"; return 1; }
+	[ "$(grep -c '172.18.0.5:23-65535' <<< "$out")" = 2 ] && [ "$(grep -c . <<< "$out")" = 2 ] || { echo "$out"; return 1; }
+}
+
+test_networking_run_again_leaves_the_rules_as_they_are()
+{
+	need_netns
+	out=$(in_netns "KIND_IP=172.18.0.2 \$NET && $(nat) > first && KIND_IP=172.18.0.2 \$NET && $(nat) | diff first -") || { echo "$out"; return 1; }
+}
+
+test_networking_leaves_other_rules_of_the_nat_table_alone()
+{
+	need_netns
+	out=$(in_netns "iptables -t nat -N DOCKER && iptables -t nat -A PREROUTING -m addrtype --dst-type LOCAL -j DOCKER
+		KIND_IP=172.18.0.2 \$NET && $(nat)") || { echo "$out"; return 1; }
+	grep -qxF -- "-A PREROUTING -m addrtype --dst-type LOCAL -j DOCKER" <<< "$out" || { echo "$out"; return 1; }
+}
+
+############################ provision, INSTALL_SRC ############################
+
+fake_tools()
+{
+	# ansible-playbook records its playbook and the install instructions it got; getent finds
+	# every host, as the DNS of ecorp would
+	mkdir -p bin
+	printf '#!/bin/bash\necho "playbook ${@: -1}"\necho "INSTALL_SRC=$INSTALL_SRC"\necho "HELMSDEEP=$HELMSDEEP_REPO $HELMSDEEP_VERSION helm $HELM_VERSION"\n' > bin/ansible-playbook
+	printf '#!/bin/bash\necho "127.0.0.1 $2"\n' > bin/getent
+	chmod +x bin/*
+}
+
+provision_as()
+{
+	# runs $2... of the helper for a server of type $1 with the settings of the pipeline
+	local type=$1
+	shift
+	PATH=$PWD/bin:$PATH PROJECT_SERVER_NAME=kx PROJECT_TYPE=$type PROJECT_DNS_MODE=static \
+		ECORP_DNS_CORE_ZONE_NAME=lxe.example ECORP_CORE_NETWORK_BRIDGE=ecorp_core \
+		ECORP_HOST_STORAGE_ROOT=$PWD/storage ECORP_DNS_SERVER_IP=127.0.0.1 $PS "$@"
+}
+
+test_kubernetes_provision_installs_the_ingress_of_helmsdeep_by_default()
+{
+	fake_tools
+	out=$(unset INSTALL_SRC; provision_as kubernetes provision) || { echo "$out"; return 1; }
+	grep -qxF "playbook playbook-kubernetes.yml" <<< "$out" || { echo "$out"; return 1; }
+	grep -qxF "INSTALL_SRC=hammerhand u ingress/traefik ingress_http" <<< "$out" || { echo "$out"; return 1; }
+	grep -qxF "HELMSDEEP=https://github.com/danko-david/helmsdeep.git master helm 3.15.2" <<< "$out" || { echo "$out"; return 1; }
+}
+
+test_kubernetes_provision_runs_the_given_install_instructions_instead()
+{
+	fake_tools
+	out=$(INSTALL_SRC='hammerhand u service/registry deploy_registry' provision_as kubernetes provision) || { echo "$out"; return 1; }
+	grep -qxF "INSTALL_SRC=hammerhand u service/registry deploy_registry" <<< "$out" || { echo "$out"; return 1; }
+}
+
+test_systemd_provision_without_install_instructions_runs_no_playbook()
+{
+	fake_tools
+	out=$(unset INSTALL_SRC; provision_as systemd provision) || { echo "$out"; return 1; }
+	! grep -q "^playbook" <<< "$out" || { echo "$out"; return 1; }
+}
+
+test_systemd_and_proxmox_provision_run_the_given_install_instructions()
+{
+	fake_tools
+	for type in systemd proxmox
+	do
+		out=$(INSTALL_SRC='apt-get install -y htop' provision_as $type provision) || { echo "$out"; return 1; }
+		grep -qxF "playbook playbook-install.yml" <<< "$out" && grep -qxF "INSTALL_SRC=apt-get install -y htop" <<< "$out" || { echo "$type: $out"; return 1; }
+	done
+}
+
+test_install_runs_only_the_install_instructions()
+{
+	fake_tools
+	out=$(unset INSTALL_SRC; provision_as kubernetes install) || { echo "$out"; return 1; }
+	[ "$(grep '^playbook' <<< "$out")" = "playbook playbook-install.yml" ] || { echo "$out"; return 1; }
+}
+
+need_ansible()
+{
+	command -v ansible-playbook > /dev/null || skip "no ansible-playbook on this machine"
+	# this machine as the server, as this user (ansible.cfg reads only YAML inventories)
+	printf 'all:\n  hosts:\n    here:\n      ansible_connection: local\n      ansible_python_interpreter: %s\n' "$(command -v python3)" > $HOME/inventory.yml
+}
+
+test_the_install_role_evaluates_the_instructions_as_bash_in_the_home_directory()
+{
+	need_ansible
+	out=$(cd $ROOT && ANSIBLE_LOCAL_TEMP=$HOME/.ansible/tmp ansible-playbook -i $HOME/inventory.yml -e HOST_DNS_NAME=kx.lxe.example \
+		-e 'INSTALL_SRC="for i in 1 2; do echo $i; done > from-install; [[ -n ok ]] && echo bash >> from-install"' playbook-install.yml 2>&1) || { echo "$out"; return 1; }
+	[ "$(cat $HOME/from-install)" = "1
+2
+bash" ] || { echo "$out"; return 1; }
+}
+
+test_a_failing_install_instruction_fails_the_provision()
+{
+	need_ansible
+	out=$(cd $ROOT && ANSIBLE_LOCAL_TEMP=$HOME/.ansible/tmp ansible-playbook -i $HOME/inventory.yml -e HOST_DNS_NAME=kx.lxe.example \
+		-e 'INSTALL_SRC="false
+touch not-reached"' playbook-install.yml 2>&1) && { echo "$out"; return 1; }
+	[ ! -e $HOME/not-reached ] || return 1
+}
+
+test_the_playbooks_pass_the_syntax_check_of_ansible()
+{
+	need_ansible
+	for p in playbook-docker.yml playbook-kubernetes.yml playbook-install.yml
+	do
+		(cd $ROOT && ansible-playbook --syntax-check -i hosts.yml $p > /dev/null 2>&1) || { echo "$p"; (cd $ROOT && ansible-playbook --syntax-check -i hosts.yml $p); return 1; }
+	done
+}
+
+################################## runner ######################################
+
+TESTS="$@"
+if [ -z "$TESTS" ]
+then
+	TESTS=$(typeset -F | grep -Po '(?<=-f )test_.*$')
+fi
+
+FAILED=0
+for t in $TESTS
+do
+	dir=$(mktemp -d)
+	out=$(cd $dir && export HOME=$dir && $t 2>&1)
+	ret=$?
+	if [ $ret = 0 ]
+	then
+		echo "ok    $t"
+	elif [ $ret = 77 ]
+	then
+		echo "skip  $t: ${out#SKIP: }"
+		SKIPPED=$(expr $SKIPPED + 1)
+	else
+		echo "FAIL  $t"
+		echo "$out" | sed 's/^/      /'
+		FAILED=$(expr $FAILED + 1)
+	fi
+	rm -rf $dir
+done
+
+if [ $FAILED != 0 ]
+then
+	echo "$FAILED test(s) failed"
+	exit 1
+fi
+if [ $SKIPPED != 0 ]
+then
+	echo "All tests passed, $SKIPPED skipped"
+else
+	echo "All tests passed"
+fi
